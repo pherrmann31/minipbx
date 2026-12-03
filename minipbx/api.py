@@ -1,0 +1,275 @@
+from __future__ import annotations
+
+from ipaddress import IPv4Address
+from pathlib import Path
+from typing import Annotated, Literal
+
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import Field, StringConstraints, field_validator
+
+from .home_assistant import snapshot
+from .models import Config, Model
+from .provision import Provisioning
+from .store import ApplyError, Conflict, SESSION_TTL
+
+COOKIE = "minipbx_session"
+MAX_BODY = 64 * 1024**2
+
+
+class Login(Model):
+    password: Annotated[str, StringConstraints(min_length=1, max_length=128)]
+
+
+NewPassword = Annotated[str, StringConstraints(min_length=14, max_length=128)]
+
+
+class Setup(Model):
+    code: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{32}$")]
+    password: NewPassword
+
+
+class PasswordChange(Login):
+    new_password: NewPassword
+
+
+class HomeAssistantSettings(Model):
+    client_ip: IPv4Address
+
+    @field_validator("client_ip", mode="before")
+    @classmethod
+    def usable_address(cls, value):
+        if isinstance(value, str):
+            address = IPv4Address(value)
+            if not (address.is_unspecified or address.is_multicast or address.is_loopback
+                    or int(address) == 0xFFFFFFFF):
+                return address
+        raise ValueError("Gib die lokale IPv4-Adresse von Home Assistant ein.")
+
+
+class Change(Model):
+    revision: int = Field(ge=1)
+    config: Config
+
+
+class Restore(Change):
+    format: Literal["minipbx-config-v1"]
+
+
+class Boundary:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        headers = dict(scope["headers"])
+        path = scope["path"]
+        api = path.startswith("/api/")
+        mutation = scope["method"] not in ("GET", "HEAD", "OPTIONS")
+        if api and mutation and headers.get(b"x-minipbx") != b"1":
+            return await JSONResponse({"detail": "Anfrage abgelehnt."}, 403)(scope, receive, send)
+        if api and mutation:
+            size = 0
+            chunks = []
+            while True:
+                message = await receive()
+                if message["type"] == "http.disconnect":
+                    return
+                chunk = message.get("body", b"")
+                size += len(chunk)
+                if size > (MAX_BODY if path in ("/api/config", "/api/restore") else 4096):
+                    return await JSONResponse({"detail": "Datei oder Anfrage ist zu groß."}, 413)(
+                        scope, receive, send)
+                chunks.append(chunk)
+                if not message.get("more_body"):
+                    break
+
+            async def buffered():
+                if chunks:
+                    body = b"".join(chunks)
+                    chunks.clear()
+                    return {"type": "http.request", "body": body, "more_body": False}
+                return await receive()
+        else:
+            buffered = receive
+
+        async def secured(message):
+            if message["type"] == "http.response.start":
+                extra = [
+                    (b"x-content-type-options", b"nosniff"),
+                    (b"referrer-policy", b"no-referrer"),
+                    (b"content-security-policy",
+                     b"default-src 'self'; frame-ancestors 'none'; form-action 'self'; "
+                     b"object-src 'none'; base-uri 'none'; media-src 'self' blob: data:"),
+                ]
+                if api or path == "/":
+                    extra.append((b"cache-control", b"no-store"))
+                message["headers"].extend(extra)
+            await send(message)
+
+        await self.app(scope, buffered, secured)
+
+
+def create_app(service, web: Path):
+    app = FastAPI(title="MiniPBX", docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(Boundary)
+    store = service.store
+    provisioning = Provisioning.from_env()
+
+    def require_admin(request: Request):
+        token = request.cookies.get(COOKIE, "")
+        if not store.authenticated(token):
+            raise HTTPException(401, "Bitte anmelden.")
+        return token
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(request, exc):
+        messages = []
+        for error in exc.errors()[:8]:
+            field = ".".join(str(item) for item in error["loc"] if item != "body")
+            message = error["msg"] if error["type"] == "value_error" else "Ungültiger Wert"
+            message = message.removeprefix("Value error, ")
+            messages.append(f"{field} – {message}" if field else message)
+        return JSONResponse({"detail": " · ".join(messages)}, status_code=422)
+
+    @app.get("/api/health")
+    def health():
+        if not service.consistent:
+            raise HTTPException(503, "Konfiguration nicht konsistent.")
+        try:
+            service.engine.cli("core show version")
+        except Exception:
+            raise HTTPException(503, "Asterisk ist nicht erreichbar.") from None
+        return {"ok": True}
+
+    @app.get("/api/setup")
+    def setup_status():
+        return {"required": store.setup_required()}
+
+    @app.post("/api/setup")
+    def setup(payload: Setup):
+        status = store.complete_setup(payload.code, payload.password)
+        if status == 409:
+            raise HTTPException(409, "MiniPBX ist bereits eingerichtet.")
+        if status == 403:
+            raise HTTPException(403, "Einrichtungscode ungültig.")
+        return {"ok": True}
+
+    @app.post("/api/password", dependencies=[Depends(require_admin)])
+    def change_password(payload: PasswordChange, response: Response):
+        if not store.change_admin(payload.password, payload.new_password):
+            raise HTTPException(400, "Das bisherige Admin-Passwort ist falsch.")
+        response.delete_cookie(COOKIE, path="/api")
+        return {"ok": True}
+
+    @app.post("/api/login")
+    def login(payload: Login, request: Request, response: Response):
+        token, code = store.login(payload.password, request.client.host if request.client else "local")
+        if not token:
+            detail = "Zu viele Versuche. Bitte fünf Minuten warten." if code == 429 else "Anmeldung fehlgeschlagen."
+            raise HTTPException(code, detail)
+        response.set_cookie(COOKIE, token, max_age=SESSION_TTL, path="/api", httponly=True,
+                            secure=request.url.scheme == "https", samesite="strict")
+        return {"ok": True}
+
+    @app.post("/api/logout")
+    def logout(response: Response, token: str = Depends(require_admin)):
+        store.logout(token)
+        response.delete_cookie(COOKIE, path="/api")
+        return {"ok": True}
+
+    @app.get("/api/config", dependencies=[Depends(require_admin)])
+    def config():
+        revision, current = service.current()
+        return {"revision": revision, "config": current.model_dump()}
+
+    def apply(change):
+        try:
+            revision = service.apply(change.revision, change.config)
+        except Conflict:
+            raise HTTPException(409, "Die Konfiguration wurde geändert. Bitte neu laden.") from None
+        except ApplyError as exc:
+            raise HTTPException(503, str(exc)) from None
+        return {"revision": revision, "config": change.config.model_dump()}
+
+    @app.put("/api/config", dependencies=[Depends(require_admin)])
+    def update(change: Change):
+        return apply(change)
+
+    @app.get("/api/backup", dependencies=[Depends(require_admin)])
+    def backup():
+        revision, current = service.current()
+        return JSONResponse({"format": "minipbx-config-v1", "revision": revision,
+                             "config": current.model_dump()},
+                            headers={"Content-Disposition": 'attachment; filename="minipbx-backup.json"'})
+
+    @app.post("/api/restore", dependencies=[Depends(require_admin)])
+    def restore(change: Restore):
+        return apply(change)
+
+    @app.get("/api/status", dependencies=[Depends(require_admin)])
+    def status():
+        with service.lock:
+            try:
+                return {**service.engine.status(), "consistent": service.consistent}
+            except Exception:
+                raise HTTPException(503, "Asterisk ist nicht erreichbar.") from None
+
+    @app.get("/api/integrations/home-assistant")
+    def home_assistant(request: Request):
+        if request.url.scheme != "https":
+            raise HTTPException(404, "Schnittstelle nicht verfügbar.")
+        scheme, _, token = request.headers.get("authorization", "").partition(" ")
+        host = request.client.host if request.client else ""
+        if scheme.lower() != "bearer" or not store.home_assistant_authenticated(host, token):
+            raise HTTPException(401, "Zugriff abgelehnt.", headers={"WWW-Authenticate": "Bearer"})
+        with service.lock:
+            if not service.consistent:
+                raise HTTPException(503, "Anlage meldet einen Konfigurationsfehler.")
+            try:
+                return snapshot(store.config()[1], service.engine.status())
+            except Exception:
+                raise HTTPException(503, "Asterisk-Status ist nicht verfügbar.") from None
+
+    @app.get("/api/integrations/home-assistant/settings", dependencies=[Depends(require_admin)])
+    def home_assistant_settings(request: Request):
+        return {"client_ip": store.home_assistant_client(), "https": request.url.scheme == "https"}
+
+    @app.post("/api/integrations/home-assistant/settings", dependencies=[Depends(require_admin)])
+    def create_home_assistant_token(payload: HomeAssistantSettings, request: Request):
+        if request.url.scheme != "https":
+            raise HTTPException(403, "Öffne MiniPBX über HTTPS, um einen Zugriffsschlüssel zu erstellen.")
+        return {"token": store.issue_home_assistant_token(str(payload.client_ip))}
+
+    @app.delete("/api/integrations/home-assistant/settings", dependencies=[Depends(require_admin)])
+    def delete_home_assistant_token():
+        store.revoke_home_assistant_token()
+        return {"ok": True}
+
+    @app.get("/api/provisioning", dependencies=[Depends(require_admin)])
+    def provisioning_settings():
+        return {"base": provisioning.base, "https": provisioning.base.startswith("https://"),
+                "allow_http": provisioning.allow_http}
+
+    @app.get("/provision/{token}/{filename}", include_in_schema=False)
+    def yealink(request: Request, token: str, filename: str):
+        return provisioning.get(request, service.current()[1], token, filename)
+
+    @app.get("/api/journal", dependencies=[Depends(require_admin)])
+    def journal():
+        return {"records": service.journal()}
+
+    if (web / "assets").is_dir():
+        app.mount("/assets", StaticFiles(directory=web / "assets"), name="assets")
+
+    @app.get("/", include_in_schema=False)
+    def home():
+        index = web / "index.html"
+        if not index.is_file():
+            raise HTTPException(503, "Die Weboberfläche wurde noch nicht gebaut.")
+        return FileResponse(index)
+
+    return app

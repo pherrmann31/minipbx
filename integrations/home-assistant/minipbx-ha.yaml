@@ -1,0 +1,22 @@
+# In configuration.yaml ergänzen. Falls command_line bereits vorhanden ist,
+# nur den Eintrag ab "- sensor:" zur vorhandenen Liste hinzufügen.
+command_line:
+  - sensor:
+      name: MiniPBX Status
+      unique_id: minipbx_status
+      command: >-
+        python3 /config/minipbx_ha_read.py
+        https://pbx.intern.example/api/integrations/home-assistant
+        /config/minipbx-ca.cer /config/minipbx-ha.token
+      command_timeout: 10
+      scan_interval: 30
+      value_template: "{{ value_json.active_calls if value_json.online else 'unavailable' }}"
+      json_attributes:
+        - online
+        - waiting_calls
+        - extensions_registered
+        - extensions_total
+        - extensions
+        - telekom_registered
+        - telekom_total
+        - error

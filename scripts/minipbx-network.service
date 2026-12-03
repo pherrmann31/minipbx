@@ -1,0 +1,9 @@
+[Unit]
+Description=Warten auf die MiniPBX-IPv4-Adresse
+After=network.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/minipbx/minipbx.env
+ExecStart=/bin/bash /opt/minipbx/scripts/minipbx-wait-ip.sh
+TimeoutStartSec=55s

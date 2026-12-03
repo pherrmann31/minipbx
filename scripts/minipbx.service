@@ -1,0 +1,22 @@
+[Unit]
+Description=MiniPBX mit Asterisk und lokaler Administration
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=minipbx
+Group=minipbx
+WorkingDirectory=/opt/minipbx/current
+EnvironmentFile=/etc/minipbx/minipbx.env
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/minipbx/current/venv/bin/python -m minipbx serve
+UMask=0077
+NoNewPrivileges=yes
+KillMode=mixed
+Restart=on-failure
+RestartSec=4
+TimeoutStopSec=35
+
+[Install]
+WantedBy=multi-user.target
