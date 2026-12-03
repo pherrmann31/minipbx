@@ -6,9 +6,9 @@ Die deutschsprachige Oberfläche hat eine eigenständige Gestaltung und einen ge
 
 ## 1. Installation
 
-**[Schnellstart für einen neuen Proxmox-Container in vier Schritten](docs/schnellstart.md)**
+**[Schnellstart für einen neuen Proxmox-Container mit HTTPS](docs/schnellstart.md)**
 
-Öffne in Proxmox die **Shell des Knotens**. Der Schnellstart führt vom GitHub-Download über einen neuen Debian-13-Container bis zum ersten internen Testanruf. Für vorhandene Container, den Community-Helper und manuelle Updates siehe die [ausführliche Installationsanleitung](docs/installation.md).
+Öffne in Proxmox die **Shell des Knotens**. Der Schnellstart führt vom GitHub-Download über einen neuen Debian-13-Container bis zum ersten internen Testanruf und zur Einrichtung von HTTPS. Für vorhandene Container, den Community-Helper und manuelle Updates siehe die [ausführliche Installationsanleitung](docs/installation.md).
 
 Der erste Asterisk-Build kann mehrere Minuten dauern. Der Installer verwendet das offizielle, per SHA-256 geprüfte Asterisk-Quellpaket. [Asterisk-Quellbuild](https://docs.asterisk.org/Getting-Started/Installing-Asterisk/Installing-Asterisk-From-Source/Building-and-Installing-Asterisk/)
 

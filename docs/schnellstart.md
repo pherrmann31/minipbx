@@ -1,4 +1,4 @@
-# MiniPBX in vier Schritten installieren
+# MiniPBX installieren und HTTPS einrichten
 
 Für eine Erstinstallation auf Proxmox. Der mitgelieferte Helper erstellt einen neuen Debian-13-Container und installiert darin MiniPBX. Für einen vorhandenen Debian-Container verwende die [ausführliche Installationsanleitung](installation.md#b-debian-13-container-ist-schon-vorhanden).
 
@@ -76,4 +76,64 @@ Erwartet werden zweimal `active`, die Antwort `{"ok":true}` und der Einrichtungs
 2. Unter **Nebenstellen** findest du die Beispielnebenstelle `10`. Lies beim Bearbeiten das SIP-Passwort ab. Trage am Telefon die IP der MiniPBX, UDP-Port `5060` sowie Benutzer und Registrierungsname `10` ein.
 3. Lege eine zweite Nebenstelle an, übernimm die Änderungen und melde ein zweites Telefon an. Ruf von diesem Telefon die `10` an.
 
-Danach kannst du [HTTPS einrichten](installation.md#5-https-und-updates), [Yealink-Geräte automatisch bereitstellen](../README.md#4-yealink-konfiguration) und die [Telekom-Telefonie konfigurieren](../README.md#5-telekom-magentazuhause).
+## 5. HTTPS einrichten und Stammzertifikat herunterladen
+
+### 5.1 DNS-Namen eintragen
+
+Lege im Router oder lokalen DNS-Server einen **A-Eintrag** an, zum Beispiel `minipbx-test.home.arpa` → `192.168.50.135`. Verwende die **IP der MiniPBX** aus Schritt 1. Der Name muss für den PC und, falls verwendet, für die Yealink-Basis und Home Assistant auflösbar sein.
+
+Prüfe am Windows-PC in **PowerShell**, ob der DNS-Eintrag die richtige IP zurückgibt:
+
+```powershell
+Resolve-DnsName minipbx-test.home.arpa -Type A
+```
+
+### 5.2 HTTPS auf dem Proxmox-Knoten einschalten
+
+Führe in **Proxmox → Knoten → Shell** im entpackten Ordner `MiniPBX-LXC` aus:
+
+```bash
+pbx_name=minipbx-test.home.arpa
+bash minipbx-https-node.sh "$ct" "$pbx_name" --ip "$pbx_ip"
+```
+
+Wenn du eine neue Shell geöffnet hast, setze die Container-ID und IP aus Schritt 1 erneut und wechsle in den entpackten Ordner. Falls du ihn nicht mehr findest, lade das Archiv mit Schritt 2 erneut herunter.
+
+Beim ersten Lauf vergibst du ein Passwort für den privaten Schlüssel der Zertifizierungsstelle (CA). Zum Ausstellen des Serverzertifikats fragt der Helper es erneut ab. Das öffentliche Stammzertifikat liegt danach **auf dem Proxmox-Knoten** unter `/root/minipbx-ca/minipbx-ca.cer`. Der private CA-Schlüssel bleibt auf dem Knoten. [MiniPBX-HTTPS-Helper](../minipbx-https-node.sh)
+
+### 5.3 Stammzertifikat auf dem Windows-PC speichern
+
+**Mit SSH-Zugang zum Proxmox-Knoten** führe in **Windows PowerShell** aus. Gib beim ersten Schritt die IP des **Proxmox-Knotens** ein:
+
+```powershell
+$knoten = Read-Host 'IPv4-Adresse des Proxmox-Knotens'
+New-Item -ItemType Directory -Path 'C:\Service' -Force | Out-Null
+scp "root@${knoten}:/root/minipbx-ca/minipbx-ca.cer" 'C:\Service\minipbx-test-ca.cer'
+```
+
+**Ohne SSH-Zugang** führe in der **Proxmox-Webkonsole** aus:
+
+```bash
+base64 -w 0 /root/minipbx-ca/minipbx-ca.cer
+printf '\n'
+```
+
+Kopiere den gesamten ausgegebenen Zertifikatstext. Führe in **Windows PowerShell** den folgenden Block aus und füge bei der Abfrage den kopierten Text ein:
+
+```powershell
+New-Item -ItemType Directory -Path 'C:\Service' -Force | Out-Null
+$code = Read-Host 'Kopierten Zertifikatstext hier einfuegen'
+[IO.File]::WriteAllBytes('C:\Service\minipbx-test-ca.cer', [Convert]::FromBase64String($code))
+```
+
+### 5.4 Stammzertifikat importieren und HTTPS testen
+
+Importiere in **Windows PowerShell** das Stammzertifikat für deinen aktuellen Benutzer:
+
+```powershell
+Import-Certificate -FilePath 'C:\Service\minipbx-test-ca.cer' -CertStoreLocation 'Cert:\CurrentUser\Root'
+```
+
+Öffne anschließend die MiniPBX unter dem Namen aus Schritt 5.1, im Beispiel `https://minipbx-test.home.arpa`. Die Anmeldeseite sollte ohne Zertifikatswarnung erscheinen. Unter **Sicherheit → Vertrauenswürdige Zertifikate** importierst du dieselbe `.cer`-Datei auf der Yealink-Basis. [Windows-Zertifikatimport](https://learn.microsoft.com/en-us/powershell/module/pki/import-certificate)
+
+Danach kannst du [Yealink-Geräte automatisch bereitstellen](../README.md#4-yealink-konfiguration) und die [Telekom-Telefonie konfigurieren](../README.md#5-telekom-magentazuhause).
