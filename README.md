@@ -4,82 +4,13 @@ Native Telefonanlage für **einen unprivilegierten Debian-13-AMD64-Container** a
 
 Die deutschsprachige Oberfläche hat eine eigenständige Gestaltung und einen gespeicherten Hell-/Dunkelmodus. Der eigene Code ist MIT-lizenziert. Es gibt keine Lizenzkosten oder lizenzbedingten Teilnehmerlimits. Die Kapazität hängt von Nummernplan, Geräten, Anschluss, Ressourcen und Sprachkanälen ab. Internetzugriff wird für den Installations- und Update-Build benötigt. Betrieb, Daten und Provisionierung sind lokal.
 
-Alle IP-Adressen, Container-IDs und Speichernamen in den Befehlen sind Beispiele. Ersetze sie durch die Werte deiner Anlage. Verwende für ein Update den Quellcode eines veröffentlichten Releases.
+## 1. Installation
 
-## Installation mit dem Proxmox-Helper
+**[Zur Schritt-für-Schritt-Installationsanleitung](docs/installation.md)**
 
-Der Helper läuft als **root auf dem Proxmox-Knoten**. Er kopiert den Quellcode mit Proxmox-Bordmitteln nach Debian und startet dort den nativen Installer. Für diesen Weg brauchst du keinen SSH-Benutzer und kein Root-SSH im Container. Das Paket oder der Git-Checkout muss auf dem Proxmox-Knoten liegen. [Proxmox-Dokumentation](https://pve.proxmox.com/pve-docs/pve-admin-guide.pdf#page=21)
+Öffne in Proxmox die **Shell des Knotens** und folge der Anleitung. Sie enthält alle Befehle zum Herunterladen und Entpacken, zum Anlegen eines Debian-13-Containers mit dem Helper und zur Installation der Telefonanlage. Für einen vorhandenen Debian-Container und den Debian-Helper der Community gibt es eigene Schritte. Die Anleitung endet mit der ersten Anmeldung und einem internen Testanruf.
 
-**Frisches Debian im vorhandenen Container 105**
-
-~~~bash
-bash proxmox-helper.sh install --id 105 --ip 192.168.50.135
-~~~
-
-Der Helper nutzt für Verwaltung und Telefone standardmäßig das Subnetz der angegebenen IP mit Präfix /24. Für ein abweichendes Verwaltungs- oder Telefonnetz gib die tatsächlichen CIDRs mit `--admin-networks` und `--phone-networks` an. Bei Bedarf startet der Helper den Container und prüft Debian-Version, Architektur und die erwartete IPv4-Adresse, bevor er installiert.
-
-**Optional einen neuen Container anlegen**
-
-~~~bash
-bash proxmox-helper.sh install --create --id 106 --ip 192.168.50.135 \
-  --bridge vmbr0 --gateway 192.168.50.1 --storage DATA --template-storage local
-~~~
-
-Prüfe Bridge und Gateway der bisherigen Anlage mit `pct config 105 | grep '^net0:'`. Bei einem getaggten VLAN ergänze `--vlan` mit der tatsächlichen VLAN-ID. Der Helper lädt bei Bedarf das Debian-13-AMD64-Template auf den angegebenen Template-Storage und legt einen unprivilegierten LXC mit 2 CPU-Kernen, 4096 MB RAM, 32 GB Festplatte und aktiviertem Autostart an. Verwende eine freie Container-ID. Wenn du dieselbe IP wiederverwendest, sichere den alten Container, deaktiviere dessen Autostart und fahre ihn vor der Neuinstallation herunter.
-
-**Alternative für einen Container mit Debian 13 ohne MiniPBX**
-
-Das Debian-LXC-Skript der Proxmox VE Community Scripts läuft in der Shell des Proxmox-Knotens. Lade es zuerst herunter und starte es auf demselben Knoten. Wähle im erweiterten Modus dieselbe freie Container-ID, IP und die oben genannten Ressourcen. Installiere MiniPBX danach im frisch angelegten Container mit `bash proxmox-helper.sh install --id 106 --ip 192.168.50.135`. [Debian-Helper auf GitHub](https://github.com/community-scripts/ProxmoxVE/blob/main/ct/debian.sh)
-
-~~~bash
-debian_script=$(mktemp /root/debian-lxc.XXXXXX) &&
-curl -fsSL https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/ct/debian.sh -o "$debian_script" &&
-bash "$debian_script"
-~~~
-
-**Erste Anmeldung**
-
-Lies den einmaligen Einrichtungscode in der Proxmox-Shell aus. Verwende die tatsächlich gewählte Container-ID. Rufe MiniPBX unter [http://192.168.50.135](http://192.168.50.135) auf oder richte vor der ersten Anmeldung HTTPS ein (Abschnitt 2).
-
-~~~bash
-pct exec 105 -- cat /root/minipbx-setup-code.txt
-~~~
-
-**Vorhandene MiniPBX aktualisieren**
-
-~~~bash
-bash proxmox-helper.sh update --id 105 --ip 192.168.50.135
-~~~
-
-Das bestehende Update-Skript sichert die Anlage vor dem Wechsel der laufenden Version. Die Container-Netzwerkeinstellungen und die Webzugangsdaten gelten weiter.
-
-### Updates in der Weboberfläche
-
-Installiere Version `v0.1.1` einmal mit dem bisherigen Update-Skript, wenn deine Anlage den Menüpunkt **Anlage → Updates** noch nicht hat. Danach kannst du **Auf Updates prüfen** und bei einer neueren Version **Update installieren** wählen. MiniPBX prüft die veröffentlichte Versionsnummer und die SHA-256-Prüfsumme des Archivs. Der lokale Update-Dienst prüft vor dem Wechsel, ob Asterisk noch aktive Kanäle meldet. Das Installationsskript erstellt eine Sicherung und startet die Anlage neu.
-
-Ein normaler Push auf `main` ändert die installierbare Version nicht. Für ein Release passe `VERSION` an, committe die Änderung und pushe den gleichnamigen Tag, zum Beispiel `v0.1.2`. GitHub Actions testet den Stand und veröffentlicht das Installationsarchiv. Die Telefonanlage fragt GitHub nur beim manuellen Prüfen und Installieren ab.
-
-Bei einem fehlgeschlagenen Update zeigt `journalctl -u 'minipbx-update@*' -n 60 --no-pager` im Debian-Container die Details.
-
-## 1. In Container 105 installieren
-
-Lege das Archiv `MiniPBX-LXC.tar.gz` auf dem Proxmox-Knoten ab, zum Beispiel unter `/root/`. Auf dem **Proxmox-Knoten** ausführen:
-
-~~~bash
-pct push 105 /root/MiniPBX-LXC.tar.gz /root/MiniPBX-LXC.tar.gz
-pct enter 105
-~~~
-
-Die folgenden Befehle laufen **in Container 105**:
-
-~~~bash
-cd /root
-tar -xzf MiniPBX-LXC.tar.gz
-cd MiniPBX-LXC
-bash install.sh
-~~~
-
-`install.sh` installiert per APT die Abhängigkeiten, prüft die IPv4-Adresse, baut Asterisk 22.12.0 aus dem offiziellen per SHA-256 geprüften Quellpaket, baut die Weboberfläche und installiert die Dienste. Der Asterisk-Build mit zwei parallelen Jobs kann einige Minuten dauern. Der Asterisk-Quellbuild ist für Trixie vorgesehen, da Debian 13 zwar Sprachdateien, derzeit aber kein passendes reguläres Asterisk-Serverpaket anbietet. [Offizieller Asterisk-Quellbuild](https://docs.asterisk.org/Getting-Started/Installing-Asterisk/Installing-Asterisk-From-Source/Building-and-Installing-Asterisk/) · [Debian-Trixie-Sprachpaket](https://packages.debian.org/trixie/asterisk-prompt-de)
+Der erste Asterisk-Build kann mehrere Minuten dauern. Der Installer verwendet das offizielle, per SHA-256 geprüfte Asterisk-Quellpaket. [Asterisk-Quellbuild](https://docs.asterisk.org/Getting-Started/Installing-Asterisk/Installing-Asterisk-From-Source/Building-and-Installing-Asterisk/)
 
 | Einstellung | Standard |
 | --- | --- |
@@ -91,28 +22,6 @@ bash install.sh
 | Interne API | `127.0.0.1:8080` |
 | Installierte Anwendung | `/opt/minipbx/current` |
 | Konfiguration und Daten | `/etc/minipbx/minipbx.env` und `/var/lib/minipbx` |
-
-Wenn deine VLANs abweichen, gib die tatsächlichen Netze an. Mehrere CIDRs werden mit Kommas getrennt. Beispiel für ein separates Telefon-VLAN:
-
-~~~bash
-bash install.sh --ip 192.168.50.135 \
-  --admin-networks 192.168.50.0/24 --phone-networks 192.168.30.0/24
-~~~
-
-Öffne **[http://192.168.50.135](http://192.168.50.135)** aus dem freigegebenen Netz. Beim ersten Öffnen legst du im Browser dein eigenes Webpasswort mit mindestens 14 Zeichen fest. Den einmaligen Einrichtungscode liest du als Root mit `cat /root/minipbx-setup-code.txt`. Eine bestehende Installation behält ihren Webzugang. Das Passwort kannst du unter **Anlage → Admin-Konto** ändern. MiniPBX startet auf einer frischen Datenbank mit einem einzigen lokalen Beispiel. Die Testwahl **8101** klingelt an Nebenstelle **10**. SIP-Passwort und Mailbox-PIN werden lokal erzeugt. Die Beispielrufnummer ist für Telekom deaktiviert. Ein Update behält die vorhandene Konfiguration bei.
-
-Der Installer wartet nach dem Neuladen von Nginx auf die Antwort der MiniPBX. Falls ein früherer Installationslauf direkt nach dem Neuladen mit HTTP 404 abgebrochen ist, entpacke ein aktuelles Archiv und starte `bash install.sh` erneut. Ein bereits fertig installierter Asterisk-Build wird wiederverwendet.
-
-Bei Installation und Update richtet MiniPBX die Startreihenfolge für Nginx ein. Beim Containerstart wartet Nginx bis zu 45 Sekunden auf die konfigurierte Container-IP aus `/etc/minipbx/minipbx.env`. Schlägt der Nginx-Start fehl, versucht systemd den Start nach fünf Sekunden erneut. Wenn der Container auch nach einem Neustart des Proxmox-Knotens selbst starten soll, aktiviere für ihn in Proxmox **Optionen → Beim Booten starten**.
-
-Bei einem Startfehler:
-
-~~~bash
-systemctl status minipbx nginx --no-pager
-journalctl -u minipbx -n 120 --no-pager
-journalctl -b -u minipbx-network -u nginx --no-pager
-nginx -t
-~~~
 
 ## 2. HTTPS einschalten
 
@@ -215,7 +124,11 @@ Das Profil wurde gegen keinen echten Telekom-Anschluss aktiviert oder getestet. 
 
 ## 6. Update, Backup und Wiederherstellung
 
-Updates aus dem neu entpackten Projektordner:
+Ab `v0.1.1` kannst du unter **Anlage → Updates** neue GitHub-Releases prüfen und installieren. Die Weboberfläche prüft die SHA-256-Prüfsumme und startet das Update auf deine Anforderung. Die Anlage fragt GitHub beim manuellen Prüfen und Installieren ab. Details bei einem fehlgeschlagenen Web-Update zeigt `journalctl -u 'minipbx-update@*' -n 60 --no-pager` in der Container-Konsole.
+
+Für ein manuelles Update verwende den neu entpackten Ordner eines [GitHub-Releases](https://github.com/pherrmann31/minipbx/releases). Alternativ kann der Proxmox-Helper das Release in den vorhandenen Container kopieren. [Befehle für den Proxmox-Helper](docs/installation.md#5-https-und-updates)
+
+In der Container-Konsole im entpackten Projektordner:
 
 ~~~bash
 bash update.sh
