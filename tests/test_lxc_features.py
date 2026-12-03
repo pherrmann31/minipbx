@@ -322,6 +322,7 @@ class HomeAssistantTests(unittest.TestCase):
                                   "  tk-493000000002-reg/sip:tel.t-online.de key Unregistered\n"
                                   "  tk-493000000003-reg/sip:tel.t-online.de key Registered"),
                 "queues": "q-service has 2 calls (max unlimited)\nq-support has 1 call",
+                "channels": "PJSIP/201-00000001!phone-201!493000000001!1!Up",
             }
             app = create_app(service, root)
             site = "https://pbx.example.test"
@@ -352,12 +353,70 @@ class HomeAssistantTests(unittest.TestCase):
                 self.assertEqual(state["telekom_total"], 2)
                 self.assertNotIn("192.168.50.101", str(state))
                 self.assertNotIn("493000000001", str(state))
+                details = ha.get(url + "/details", headers=headers).raise_for_status().json()
+                self.assertEqual(details["active_channels"], 3)
+                self.assertEqual(details["calls_processed_since_start"], 5)
+                self.assertEqual(details["extensions"][0], {"number": "201", "name": "Nebenstelle 201",
+                                                           "registration": "available", "active_channels": 1})
+                self.assertEqual(details["queues"], [{"id": "service", "name": "Service", "waiting_calls": 2}])
+                self.assertNotIn("493000000001", str(details))
                 new_token = admin.post(settings, json=payload, headers=HEADER).json()["token"]
                 self.assertEqual(ha.get(url, headers=headers).status_code, 401)
                 headers["Authorization"] = "Bearer " + new_token
                 self.assertEqual(ha.get(url, headers=headers).status_code, 200)
                 admin.delete(settings, headers=HEADER).raise_for_status()
                 self.assertEqual(ha.get(url, headers=headers).status_code, 401)
+
+    def test_internal_call_has_own_key_source_scope_and_idempotency(self):
+        base = "/api/integrations/home-assistant"
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            store = Store(root / "test.sqlite")
+            seed_full_configuration(store)
+            store.set_admin(ADMIN)
+            engine = FakeAsterisk(root / "runtime")
+            commands = []
+
+            def cli(command):
+                if command == "pjsip show contacts":
+                    return "Contact: 201/sip:201@192.168.50.10 hash Avail 0.1\nContact: 202/sip:202@192.168.50.11 hash Avail 0.1"
+                if command == "core show channels concise":
+                    return ""
+                commands.append(command)
+                return ""
+
+            engine.cli = cli
+            app = create_app(Configuration(store, engine), root)
+            site = "https://pbx.example.test"
+            sender = "192.168.50.42"
+            start = {"request_id": "test-internal-call-001", "target": "202"}
+            with (TestClient(app, base_url=site, client=("192.168.50.9", 1)) as admin,
+                  TestClient(app, base_url=site, client=(sender, 1)) as ha,
+                  TestClient(app, base_url="http://pbx.example.test", client=(sender, 1)) as plain):
+                admin.post("/api/login", json={"password": ADMIN}, headers=HEADER).raise_for_status()
+                reader = store.issue_home_assistant_token(sender)
+                token = admin.post(base + "/call-settings", json={"client_ip": sender, "source": "201"},
+                                   headers=HEADER).raise_for_status().json()["token"]
+                headers = {**HEADER, "Authorization": "Bearer " + token}
+                self.assertEqual(ha.get(base, headers=headers).status_code, 401)
+                self.assertEqual(ha.post(base + "/calls", json=start,
+                                         headers={**HEADER, "Authorization": "Bearer " + reader}).status_code, 401)
+                self.assertEqual(admin.post(base + "/calls", json=start, headers=headers).status_code, 401)
+                self.assertEqual(plain.post(base + "/calls", json=start, headers=headers).status_code, 404)
+                for target in ("201", "8999", "112", "+4930123456", "202@default"):
+                    self.assertEqual(ha.post(base + "/calls", json={**start, "target": target},
+                                             headers=headers).status_code, 422)
+                response = ha.post(base + "/calls", json=start, headers=headers)
+                self.assertEqual(response.status_code, 202)
+                self.assertEqual(response.json()["status"], "submitted")
+                self.assertFalse(response.json()["duplicate"])
+                self.assertTrue(ha.post(base + "/calls", json=start, headers=headers).json()["duplicate"])
+                self.assertEqual(ha.post(base + "/calls", json={**start, "target": "203"}, headers=headers).status_code, 409)
+                self.assertEqual(ha.post(base + "/calls", json={**start, "request_id": "test-internal-call-002"},
+                                         headers=headers).status_code, 429)
+                self.assertEqual(commands, ["channel originate PJSIP/201 extension 202@local-dial"])
+                admin.delete(base + "/call-settings", headers=HEADER).raise_for_status()
+                self.assertEqual(ha.post(base + "/calls", json=start, headers=headers).status_code, 401)
 
 
 class ArchiveTests(unittest.TestCase):

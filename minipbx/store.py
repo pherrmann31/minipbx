@@ -41,6 +41,12 @@ class Store:
                   id INTEGER PRIMARY KEY CHECK(id=1), digest TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS home_assistant(
                   id INTEGER PRIMARY KEY CHECK(id=1), client_ip TEXT NOT NULL, digest TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS integration_call_access(
+                  id INTEGER PRIMARY KEY CHECK(id=1), client_ip TEXT NOT NULL,
+                  digest TEXT NOT NULL, source TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS integration_call_requests(
+                  id TEXT PRIMARY KEY, source TEXT NOT NULL, target TEXT NOT NULL,
+                  created INTEGER NOT NULL, status TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS sessions(
                   token TEXT PRIMARY KEY, expires INTEGER NOT NULL);
                 CREATE TABLE IF NOT EXISTS login_attempts(
@@ -174,6 +180,53 @@ class Store:
             row = db.execute("SELECT digest FROM home_assistant WHERE client_ip=?", (client_ip,)).fetchone()
         return row is not None and hmac.compare_digest(token_digest(token), row[0])
 
+    def call_access(self):
+        with self.connect() as db:
+            row = db.execute("SELECT client_ip, source FROM integration_call_access WHERE id=1").fetchone()
+        return {"client_ip": row[0], "source": row[1]} if row else None
+
+    def issue_call_token(self, client_ip, source):
+        token = secrets.token_urlsafe(32)
+        with self.connect() as db:
+            db.execute("INSERT OR REPLACE INTO integration_call_access VALUES(1,?,?,?)",
+                       (client_ip, token_digest(token), source))
+        return token
+
+    def revoke_call_token(self):
+        with self.connect() as db:
+            db.execute("DELETE FROM integration_call_access")
+
+    def call_source(self, client_ip, token):
+        if len(token) != 43:
+            return None
+        with self.connect() as db:
+            row = db.execute("SELECT digest, source FROM integration_call_access WHERE client_ip=?",
+                             (client_ip,)).fetchone()
+        return row[1] if row and hmac.compare_digest(token_digest(token), row[0]) else None
+
+    def call_request(self, identifier, source, target):
+        with self.connect() as db:
+            row = db.execute("SELECT source, target, status FROM integration_call_requests "
+                             "WHERE id=? AND created>?", (identifier, int(time.time()) - 86400)).fetchone()
+        if row and row[:2] != (source, target):
+            raise Conflict
+        return row[2] if row else None
+
+    def record_call_request(self, identifier, source, target):
+        now = int(time.time())
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("DELETE FROM integration_call_requests WHERE created<=?", (now - 86400,))
+            if db.execute("SELECT 1 FROM integration_call_requests WHERE created>?", (now - 30,)).fetchone():
+                return False
+            db.execute("INSERT INTO integration_call_requests VALUES(?,?,?,?,'submitted')",
+                       (identifier, source, target, now))
+        return True
+
+    def uncertain_call_request(self, identifier):
+        with self.connect() as db:
+            db.execute("UPDATE integration_call_requests SET status='uncertain' WHERE id=?", (identifier,))
+
 
 class Conflict(Exception):
     pass
@@ -237,6 +290,9 @@ class Configuration:
         with self.store.connect() as db:
             db.execute("UPDATE config SET revision=?, data=? WHERE id=1",
                        (revision + 1, config.model_dump_json()))
+            row = db.execute("SELECT source FROM integration_call_access WHERE id=1").fetchone()
+            if row and not any(phone.number == row[0] for phone in config.phones):
+                db.execute("DELETE FROM integration_call_access")
 
     def journal(self):
         file = self.engine.runtime / "log" / "cdr-custom" / "Master.csv"

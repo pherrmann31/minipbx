@@ -26,14 +26,14 @@ build ./configure --prefix="$prefix" --libdir="$prefix/lib" --sbindir="$prefix/s
 build make menuselect.makeopts
 build menuselect/menuselect --disable BUILD_NATIVE \
     --enable chan_pjsip --enable res_pjsip_outbound_registration --enable res_pjsip_endpoint_identifier_ip \
-    --enable app_queue --enable app_voicemail --enable cdr_custom \
+    --enable app_queue --enable app_voicemail --enable cdr_custom --enable res_clioriginate \
     --enable codec_gsm --enable format_gsm --enable format_wav \
     --enable CORE-SOUNDS-EN-WAV --disable CORE-SOUNDS-EN-GSM menuselect.makeopts
 build make -j2
 build make DESTDIR="$cache/image" install
 image="$cache/image$prefix"
 test -x "$image/sbin/asterisk"
-for module in chan_pjsip res_pjsip app_queue app_voicemail cdr_custom codec_gsm format_gsm format_wav; do
+for module in chan_pjsip res_pjsip app_queue app_voicemail cdr_custom res_clioriginate codec_gsm format_gsm format_wav; do
     test -f "$image/lib/asterisk/modules/$module.so"
 done
 test -f /usr/share/asterisk/sounds/de/vm-login.gsm

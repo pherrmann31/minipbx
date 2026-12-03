@@ -187,6 +187,8 @@ Die Anmeldung per DECT erfolgt weiterhin an der Basis. Bestehende Geräte ohne D
 
 ### Home Assistant
 
+Die [API-Dokumentation](docs/api.md) enthält den erweiterten Live-Status und den separat freischaltbaren internen Anrufstart. Sie beschreibt auch die Verwendung aus Home Assistant und anderen lokalen Clients.
+
 1. Öffne MiniPBX per HTTPS und wähle **Anlage → Home Assistant**. Gib die IPv4-Adresse ein, mit der Home Assistant die Anlage erreicht, und erstelle einen Zugriffsschlüssel. Der Schlüssel wird einmal angezeigt. Erneuern oder Widerrufen macht den bisherigen Schlüssel ungültig.
 2. Kopiere `integrations/home-assistant/minipbx_ha_read.py` und das öffentliche Stammzertifikat deiner MiniPBX-CA als `minipbx-ca.cer` in den Konfigurationsordner von Home Assistant. Speichere den Schlüssel als reinen Text in `minipbx-ha.token` im selben Ordner.
 3. Ergänze `configuration.yaml` um den Eintrag aus `integrations/home-assistant/minipbx-ha.yaml`. Wenn `command_line` schon vorhanden ist, füge nur den Sensor zur vorhandenen Liste hinzu. Passe bei Bedarf den HTTPS-Namen an die in MiniPBX angezeigte Status-URL an. Prüfe die Konfiguration, starte Home Assistant neu und öffne unter **Entwicklerwerkzeuge → Zustände** den Sensor **MiniPBX Status**.
@@ -254,7 +256,7 @@ In minimalen LXC-Images kann `sudo` fehlen. Verwende dann als Root an seiner Ste
 | Eine Testwahl im Grafikeditor einem IVR oder einer Zeitregel zuordnen | Tasten und Zeitüberschreitung erreichen ihre Ziele. Ein Feiertag mit Tagesdatum wählt unabhängig vom Wochenzeitfenster das Geschlossen-Ziel. |
 | Ein Yealink-Gerät mit HTTPS-Link bereitstellen | Gerät lädt die zum MAC passende Konfiguration, Konten melden sich an und das freigegebene Telefonbuch öffnet sich. |
 
-**Hier bestanden:** 41 Python-Tests, sechs Frontend-Tests, React-Produktionsbuild und Browser-Test unter anderem für Telefonbuch, DECT-Zuordnung und Home-Assistant-Einstellungen. Die Bash-Skripte wurden mit ShellCheck geprüft. **Vor Ort offen:** Installation und Web-Update im Ziel-LXC, Übernahme durch die Yealink-Basis, Abruf durch Home Assistant, SIP/RTP sowie der Betrieb am Telekom-Anschluss.
+**Hier bestanden:** 42 Python-Tests, sechs Frontend-Tests, React-Produktionsbuild und Browser-Test unter anderem für Telefonbuch, DECT-Zuordnung und Home-Assistant-Einstellungen. Die Bash-Skripte wurden mit ShellCheck geprüft. **Vor Ort offen:** Installation und Web-Update im Ziel-LXC, Übernahme durch die Yealink-Basis, Abruf durch Home Assistant, Anrufstart mit echten SIP-Telefonen sowie der Betrieb am Telekom-Anschluss.
 
 Für Entwickler:
 

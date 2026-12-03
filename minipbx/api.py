@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from ipaddress import IPv4Address
 from pathlib import Path
 from typing import Annotated, Literal
@@ -11,8 +12,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import Field, StringConstraints, field_validator
 
 from . import github_update
-from .home_assistant import snapshot
-from .models import Config, Model
+from .home_assistant import channels_by_extension, detailed_snapshot, snapshot
+from .models import Config, Extension, Model
 from .provision import Provisioning
 from .store import ApplyError, Conflict, SESSION_TTL
 
@@ -52,6 +53,15 @@ class HomeAssistantSettings(Model):
 
 class UpdateRequest(Model):
     version: Annotated[str, StringConstraints(max_length=21)]
+
+
+class CallAccessSettings(HomeAssistantSettings):
+    source: Extension
+
+
+class IntegrationCall(Model):
+    target: Extension
+    request_id: Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9_-]{16,64}$")]
 
 
 class Change(Model):
@@ -129,6 +139,16 @@ def create_app(service, web: Path):
         if not store.authenticated(token):
             raise HTTPException(401, "Bitte anmelden.")
         return token
+
+    def bearer(request):
+        if request.url.scheme != "https":
+            raise HTTPException(404, "Schnittstelle nicht verfügbar.")
+        scheme, _, token = request.headers.get("authorization", "").partition(" ")
+        host = request.client.host if request.client else ""
+        return host, token if scheme.lower() == "bearer" else ""
+
+    def integration_denied():
+        return HTTPException(401, "Zugriff abgelehnt.", headers={"WWW-Authenticate": "Bearer"})
 
     @app.exception_handler(RequestValidationError)
     async def invalid(request, exc):
@@ -223,21 +243,80 @@ def create_app(service, web: Path):
             except Exception:
                 raise HTTPException(503, "Asterisk ist nicht erreichbar.") from None
 
-    @app.get("/api/integrations/home-assistant")
-    def home_assistant(request: Request):
-        if request.url.scheme != "https":
-            raise HTTPException(404, "Schnittstelle nicht verfügbar.")
-        scheme, _, token = request.headers.get("authorization", "").partition(" ")
-        host = request.client.host if request.client else ""
-        if scheme.lower() != "bearer" or not store.home_assistant_authenticated(host, token):
-            raise HTTPException(401, "Zugriff abgelehnt.", headers={"WWW-Authenticate": "Bearer"})
+    def integration_status(request, describe):
+        if not store.home_assistant_authenticated(*bearer(request)):
+            raise integration_denied()
         with service.lock:
             if not service.consistent:
                 raise HTTPException(503, "Anlage meldet einen Konfigurationsfehler.")
             try:
-                return snapshot(store.config()[1], service.engine.status())
+                return describe(store.config()[1], service.engine.status())
             except Exception:
                 raise HTTPException(503, "Asterisk-Status ist nicht verfügbar.") from None
+
+    @app.get("/api/integrations/home-assistant")
+    def home_assistant(request: Request):
+        return integration_status(request, snapshot)
+
+    @app.get("/api/integrations/home-assistant/details")
+    def home_assistant_details(request: Request):
+        return integration_status(request, detailed_snapshot)
+
+    @app.get("/api/integrations/home-assistant/call-settings", dependencies=[Depends(require_admin)])
+    def integration_call_settings(request: Request):
+        return {"access": store.call_access(), "https": request.url.scheme == "https"}
+
+    @app.post("/api/integrations/home-assistant/call-settings", dependencies=[Depends(require_admin)])
+    def issue_integration_call_key(payload: CallAccessSettings, request: Request):
+        if request.url.scheme != "https":
+            raise HTTPException(403, "Öffne MiniPBX über HTTPS, um einen Anrufschlüssel zu erstellen.")
+        with service.lock:
+            if not any(phone.number == payload.source for phone in store.config()[1].phones):
+                raise HTTPException(422, "Wähle eine eingerichtete Nebenstelle.")
+            return {"token": store.issue_call_token(str(payload.client_ip), payload.source)}
+
+    @app.delete("/api/integrations/home-assistant/call-settings", dependencies=[Depends(require_admin)])
+    def revoke_integration_call_key():
+        with service.lock:
+            store.revoke_call_token()
+        return {"ok": True}
+
+    @app.post("/api/integrations/home-assistant/calls", status_code=202)
+    def integration_call(payload: IntegrationCall, request: Request):
+        host, token = bearer(request)
+        target = payload.target
+        identifier = payload.request_id
+        with service.lock:
+            source = store.call_source(host, token)
+            if source is None:
+                raise integration_denied()
+            try:
+                previous = store.call_request(identifier, source, target)
+            except Conflict:
+                raise HTTPException(409, "Die Anfragenummer wurde für einen anderen Anruf verwendet.") from None
+            if previous:
+                return {"request_id": identifier, "status": previous, "duplicate": True}
+            phones = {phone.number for phone in store.config()[1].phones}
+            if target == source or target not in phones:
+                raise HTTPException(422, "Wähle eine andere, eingerichtete interne Nebenstelle.")
+            if not service.consistent or source not in phones:
+                raise HTTPException(503, "Der Anrufstart ist derzeit nicht verfügbar.")
+            try:
+                contacts = set(re.findall(r"^\s*Contact:\s+(\d+)/", service.engine.cli("pjsip show contacts"), re.M))
+                channels = channels_by_extension(service.engine.cli("core show channels concise"))
+            except Exception:
+                raise HTTPException(503, "Asterisk-Status ist nicht verfügbar.") from None
+            if not {source, target} <= contacts or channels[source] or channels[target]:
+                raise HTTPException(409, "Eine Nebenstelle ist nicht angemeldet oder bereits im Gespräch.")
+            if not store.record_call_request(identifier, source, target):
+                raise HTTPException(429, "Bitte warte zwischen Anrufstarts 30 Sekunden.",
+                                    headers={"Retry-After": "30"})
+            try:
+                service.engine.cli(f"channel originate PJSIP/{source} extension {target}@local-dial")
+            except Exception:
+                store.uncertain_call_request(identifier)
+                return {"request_id": identifier, "status": "uncertain", "duplicate": False}
+            return {"request_id": identifier, "status": "submitted", "duplicate": False}
 
     @app.get("/api/integrations/home-assistant/settings", dependencies=[Depends(require_admin)])
     def home_assistant_settings(request: Request):

@@ -146,6 +146,8 @@ async function run() {
     await nav.getByRole('button', { name: 'Home Assistant', exact: true }).click();
     await page.getByText('Zugriff deaktiviert.', { exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Zugriffsschlüssel erstellen' }).isDisabled(), true);
+    await page.getByText('Anrufstart deaktiviert.', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Anrufschlüssel erstellen' }).isDisabled(), true);
 
     await nav.getByRole('button', { name: 'Telekom', exact: true }).click();
     await page.getByRole('button', { name: 'Anschluss bearbeiten' }).click();

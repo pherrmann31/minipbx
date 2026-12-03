@@ -455,23 +455,27 @@ function Updates() {
   </div></Panel>;
 }
 
-function HomeAssistant() {
-  const endpoint = 'integrations/home-assistant/settings';
+function HomeAssistantAccess({ calls = false, phones = [] }) {
+  const endpoint = 'integrations/home-assistant/' + (calls ? 'call-settings' : 'settings');
   const settings = useData(endpoint);
   const [ip, setIp] = useState(null);
+  const [source, setSource] = useState(null);
   const [token, setToken] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const currentIp = settings.data?.client_ip;
+  const currentIp = calls ? settings.data?.access?.client_ip : settings.data?.client_ip;
+  const selectedSource = source ?? settings.data?.access?.source ?? '';
   const select = event => event.target.select();
 
   async function change(method) {
     setBusy(true);
     setError('');
     try {
-      const saved = await api(endpoint, method, method === 'POST' ? { client_ip: (ip ?? currentIp ?? '').trim() } : undefined);
+      const payload = { client_ip: (ip ?? currentIp ?? '').trim() };
+      if (calls) payload.source = selectedSource;
+      const saved = await api(endpoint, method, method === 'POST' ? payload : undefined);
       setToken(saved.token ?? '');
-      if (method === 'DELETE') setIp(null);
+      if (method === 'DELETE') { setIp(null); setSource(null); }
       settings.reload();
     } catch (failure) {
       setError(failure.message);
@@ -480,33 +484,42 @@ function HomeAssistant() {
     }
   }
 
-  return <Panel title="Lesezugriff"><div className="body">
+  return <Panel title={calls ? 'Interne Anrufe starten' : 'Lesezugriff'}><div className="body">
     {(error || settings.error) && <p className="notice error" role="alert">{error || settings.error}</p>}
     {settings.data && <>
-      <p>{currentIp ? 'Freigegeben für ' + currentIp : 'Zugriff deaktiviert.'}</p>
+      <p>{currentIp ? 'Freigegeben für ' + currentIp : calls ? 'Anrufstart deaktiviert.' : 'Zugriff deaktiviert.'}</p>
+      {calls && <p>Die gewählte Nebenstelle klingelt zuerst. Nach dem Abheben wählt MiniPBX das interne Ziel.</p>}
       {!settings.data.https && <p className="notice">Öffne MiniPBX über HTTPS, um einen Schlüssel zu erstellen.</p>}
       <form className="form-grid" onSubmit={event => {
         event.preventDefault();
         if (!currentIp || window.confirm('Der bisherige Schlüssel wird ungültig. Neuen Schlüssel erstellen?')) change('POST');
       }}>
-        <label>IPv4-Adresse von Home Assistant<input value={ip ?? currentIp ?? ''} required
+        <label>{calls ? 'IPv4-Adresse für Anrufstarts' : 'IPv4-Adresse von Home Assistant'}<input value={ip ?? currentIp ?? ''} required
           placeholder="192.168.50.42" onChange={event => setIp(event.target.value)} /></label>
+        {calls && <label>Startnebenstelle<select value={selectedSource} required onChange={event => setSource(event.target.value)}>
+          <option value="">Bitte wählen</option>
+          {phones.map(phone => <option key={phone.number} value={phone.number}>{phone.number} · {phone.name}</option>)}
+        </select></label>}
         <div className="actions">
           <button className="button primary" disabled={busy || !settings.data.https}>
-            {currentIp ? 'Zugriffsschlüssel erneuern' : 'Zugriffsschlüssel erstellen'}
+            {(calls ? 'Anrufschlüssel' : 'Zugriffsschlüssel') + (currentIp ? ' erneuern' : ' erstellen')}
           </button>
           {currentIp && <button className="button secondary" type="button" disabled={busy}
             onClick={() => change('DELETE')}>Zugriff widerrufen</button>}
         </div>
       </form>
-      {settings.data.https && <label className="provision-url">Status-URL
-        <input readOnly value={window.location.origin + '/api/integrations/home-assistant'} onFocus={select} />
+      {settings.data.https && <label className="provision-url">{calls ? 'Anruf-URL' : 'Status-URL'}
+        <input readOnly value={window.location.origin + '/api/integrations/home-assistant' + (calls ? '/calls' : '')} onFocus={select} />
       </label>}
-      {token && <label className="provision-url">Zugriffsschlüssel jetzt kopieren
+      {token && <label className="provision-url">{calls ? 'Anrufschlüssel jetzt kopieren' : 'Zugriffsschlüssel jetzt kopieren'}
         <input readOnly value={token} onFocus={select} />
       </label>}
     </>}
   </div></Panel>;
+}
+
+function HomeAssistant({ phones }) {
+  return <><HomeAssistantAccess /><HomeAssistantAccess calls phones={phones} /></>;
 }
 
 function LiveStatus({ status }) {
@@ -679,7 +692,7 @@ function Workspace({ initial, onLogout, theme }) {
             <LiveStatus status={status} />
           </Panel>
         </> : page === 'journal' ? <Journal />
-          : page === 'homeAssistant' ? <HomeAssistant />
+          : page === 'homeAssistant' ? <HomeAssistant phones={saved.phones} />
           : page === 'updates' ? <Updates />
           : page === 'backup' ? <Backup revision={revision} onRestore={accept} dirty={dirty} />
           : page === 'account' ? <Panel title="Webpasswort ändern">
