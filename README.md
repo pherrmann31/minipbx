@@ -6,9 +6,9 @@ Die deutschsprachige Oberfläche hat eine eigenständige Gestaltung und einen ge
 
 ## 1. Installation
 
-**[Zur Schritt-für-Schritt-Installationsanleitung](docs/installation.md)**
+**[Schnellstart für einen neuen Proxmox-Container in vier Schritten](docs/schnellstart.md)**
 
-Öffne in Proxmox die **Shell des Knotens** und folge der Anleitung. Sie enthält alle Befehle zum Herunterladen und Entpacken, zum Anlegen eines Debian-13-Containers mit dem Helper und zur Installation der Telefonanlage. Für einen vorhandenen Debian-Container und den Debian-Helper der Community gibt es eigene Schritte. Die Anleitung endet mit der ersten Anmeldung und einem internen Testanruf.
+Öffne in Proxmox die **Shell des Knotens**. Der Schnellstart führt vom GitHub-Download über einen neuen Debian-13-Container bis zum ersten internen Testanruf. Für vorhandene Container, den Community-Helper und manuelle Updates siehe die [ausführliche Installationsanleitung](docs/installation.md).
 
 Der erste Asterisk-Build kann mehrere Minuten dauern. Der Installer verwendet das offizielle, per SHA-256 geprüfte Asterisk-Quellpaket. [Asterisk-Quellbuild](https://docs.asterisk.org/Getting-Started/Installing-Asterisk/Installing-Asterisk-From-Source/Building-and-Installing-Asterisk/)
 
