@@ -54,11 +54,21 @@ install_nginx_boot_wait() {
     systemctl daemon-reload
 }
 
+install_web_updater() {
+    local source=$1
+    install -d -m 0755 "$PBX_ROOT/scripts"
+    install -m 0644 "$source/minipbx/github_update.py" "$PBX_ROOT/scripts/"
+    install -m 0644 "$source/scripts/minipbx-update.socket" "$source/scripts/minipbx-update@.service" /etc/systemd/system/
+    systemctl daemon-reload
+    systemctl enable --now minipbx-update.socket
+}
+
 create_release() {
     local source=$1
     RELEASE=$(mktemp -d "$PBX_ROOT/releases/release-XXXXXXXX")
     chmod 0755 "$RELEASE"
     cp -R "$source/minipbx" "$RELEASE/"
+    install -m 0644 "$source/VERSION" "$RELEASE/VERSION"
     install -m 0644 "$source/requirements.txt" "$RELEASE/"
     install -d -m 0755 "$RELEASE/tests" "$RELEASE/tools" "$RELEASE/frontend"
     install -m 0644 "$source/tests/__init__.py" "$source/tests/pbx_smoke.py" "$RELEASE/tests/"

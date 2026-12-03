@@ -134,6 +134,15 @@ async function run() {
     assert.equal(dect.status(), 200);
     assert.match(await dect.text(), /handset\.3\.name = Telefon OG\n/);
 
+    await nav.getByRole('button', { name: 'Updates', exact: true }).click();
+    await page.getByText('Der lokale Update-Dienst ist noch nicht eingerichtet.', { exact: true }).waitFor();
+    await page.route('**/api/updates?check=true', async route => {
+      await route.fulfill({ json: { installed: 'v0.1.0', enabled: false, available: 'v0.1.1', status: { phase: 'idle' } } });
+    });
+    await page.getByRole('button', { name: 'Auf Updates prüfen' }).click();
+    await page.getByText('Verfügbare Version').waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Update installieren' }).isDisabled(), true);
+
     await nav.getByRole('button', { name: 'Home Assistant', exact: true }).click();
     await page.getByText('Zugriff deaktiviert.', { exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Zugriffsschlüssel erstellen' }).isDisabled(), true);

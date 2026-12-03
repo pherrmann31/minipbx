@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field, StringConstraints, field_validator
 
+from . import github_update
 from .home_assistant import snapshot
 from .models import Config, Model
 from .provision import Provisioning
@@ -47,6 +48,10 @@ class HomeAssistantSettings(Model):
                     or int(address) == 0xFFFFFFFF):
                 return address
         raise ValueError("Gib die lokale IPv4-Adresse von Home Assistant ein.")
+
+
+class UpdateRequest(Model):
+    version: Annotated[str, StringConstraints(max_length=21)]
 
 
 class Change(Model):
@@ -237,6 +242,33 @@ def create_app(service, web: Path):
     @app.get("/api/integrations/home-assistant/settings", dependencies=[Depends(require_admin)])
     def home_assistant_settings(request: Request):
         return {"client_ip": store.home_assistant_client(), "https": request.url.scheme == "https"}
+
+    @app.get("/api/updates", dependencies=[Depends(require_admin)])
+    def updates(check: bool = False):
+        current = github_update.installed()
+        result = {"installed": current, "status": github_update.status(),
+                  "enabled": github_update.SOCKET.is_socket()}
+        if check:
+            try:
+                release = github_update.latest(current)
+            except (OSError, ValueError, KeyError, TypeError):
+                raise HTTPException(503, "GitHub-Releases sind gerade nicht abrufbar.") from None
+            result["available"] = release["version"] if release else None
+        return result
+
+    @app.post("/api/updates", status_code=202, dependencies=[Depends(require_admin)])
+    def start_update(payload: UpdateRequest):
+        try:
+            if github_update.version_key(payload.version) <= github_update.version_key(github_update.installed()):
+                raise HTTPException(409, "Die Version ist bereits installiert oder älter.")
+            started = github_update.request_update(payload.version)
+        except ValueError:
+            raise HTTPException(422, "Ungültige Versionsnummer.") from None
+        except OSError:
+            raise HTTPException(503, "Der lokale Update-Dienst ist nicht erreichbar.") from None
+        if not started:
+            raise HTTPException(409, "Es läuft bereits ein Update.")
+        return {"ok": True}
 
     @app.post("/api/integrations/home-assistant/settings", dependencies=[Depends(require_admin)])
     def create_home_assistant_token(payload: HomeAssistantSettings, request: Request):

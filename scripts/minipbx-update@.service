@@ -1,0 +1,13 @@
+[Unit]
+Description=MiniPBX aus einem GitHub-Release aktualisieren
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/python3 -I /opt/minipbx/scripts/github_update.py
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+StateDirectory=minipbx-update
+StateDirectoryMode=0755
+RuntimeMaxSec=45min
+UMask=0077

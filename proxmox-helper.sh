@@ -103,7 +103,7 @@ cleanup() {
     rm -f -- "$archive"
 }
 trap cleanup EXIT
-tar --exclude=__pycache__ --exclude='*.pyc' -czf "$archive" -C "$src" \
+tar --exclude=__pycache__ --exclude='*.pyc' -czf "$archive" -C "$src" VERSION \
     install.sh update.sh backup.sh configure-https.sh requirements.txt minipbx scripts \
     tests/__init__.py tests/pbx_smoke.py frontend/package.json frontend/package-lock.json \
     frontend/build.mjs frontend/index.html frontend/src

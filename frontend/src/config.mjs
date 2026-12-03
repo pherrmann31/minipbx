@@ -113,6 +113,7 @@ export const pages = {
   provider: { label: 'Telekom', icon: '⇄', intro: 'MagentaZuhause · Tel.-Anschluss und SIP-Registrierung.' },
   journal: { label: 'Anrufjournal', icon: '◷', intro: 'Bis zu 200 aktuelle Asterisk-Verbindungsdatensätze.' },
   homeAssistant: { label: 'Home Assistant', icon: '⌂', intro: 'Anlagenstatus im lokalen Netzwerk abfragen.' },
+  updates: { label: 'Updates', icon: '↑', intro: 'Veröffentlichte MiniPBX-Versionen von GitHub installieren.' },
   account: { label: 'Admin-Konto', icon: '◇', intro: 'Verwalte das Passwort für die MiniPBX-Weboberfläche.' },
   backup: { label: 'Datensicherung', icon: '↓', intro: 'Konfiguration und Ansagen exportieren oder wiederherstellen.' },
 };

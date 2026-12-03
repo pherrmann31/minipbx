@@ -127,6 +127,7 @@ if ! web_reply=$(curl -fsS --noproxy '*' --max-time 3 --retry 12 --retry-all-err
     die "Webprüfung fehlgeschlagen (HTTP ${web_status:-unbekannt}). Prüfe journalctl -u nginx -n 40 --no-pager."
 fi
 install_nginx_boot_wait "$src"
+install_web_updater "$src"
 trap - EXIT
 printf 'MiniPBX ist erreichbar unter http://%s\n' "$ip"
 if [[ -f /root/minipbx-setup-code.txt ]]; then

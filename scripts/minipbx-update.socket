@@ -1,0 +1,14 @@
+[Unit]
+Description=Lokale MiniPBX-Update-Anfragen
+
+[Socket]
+ListenStream=/run/minipbx-update.sock
+SocketUser=root
+SocketGroup=minipbx
+SocketMode=0660
+Accept=yes
+MaxConnections=4
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

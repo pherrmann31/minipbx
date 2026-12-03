@@ -53,6 +53,14 @@ bash proxmox-helper.sh update --id 105 --ip 192.168.50.135
 
 Das bestehende Update-Skript sichert die Anlage vor dem Wechsel der laufenden Version. Die Container-Netzwerkeinstellungen und die Webzugangsdaten gelten weiter.
 
+### Updates in der Weboberfläche
+
+Installiere Version `v0.1.1` einmal mit dem bisherigen Update-Skript, wenn deine Anlage den Menüpunkt **Anlage → Updates** noch nicht hat. Danach kannst du **Auf Updates prüfen** und bei einer neueren Version **Update installieren** wählen. MiniPBX prüft die veröffentlichte Versionsnummer und die SHA-256-Prüfsumme des Archivs. Der lokale Update-Dienst prüft vor dem Wechsel, ob Asterisk noch aktive Kanäle meldet. Das Installationsskript erstellt eine Sicherung und startet die Anlage neu.
+
+Ein normaler Push auf `main` ändert die installierbare Version nicht. Für ein Release passe `VERSION` an, committe die Änderung und pushe den gleichnamigen Tag, zum Beispiel `v0.1.2`. GitHub Actions testet den Stand und veröffentlicht das Installationsarchiv. Die Telefonanlage fragt GitHub nur beim manuellen Prüfen und Installieren ab.
+
+Bei einem fehlgeschlagenen Update zeigt `journalctl -u 'minipbx-update@*' -n 60 --no-pager` im Debian-Container die Details.
+
 ## 1. In Container 105 installieren
 
 Lege das Archiv `MiniPBX-LXC.tar.gz` auf dem Proxmox-Knoten ab, zum Beispiel unter `/root/`. Auf dem **Proxmox-Knoten** ausführen:
@@ -246,7 +254,7 @@ In minimalen LXC-Images kann `sudo` fehlen. Verwende dann als Root an seiner Ste
 | Eine Testwahl im Grafikeditor einem IVR oder einer Zeitregel zuordnen | Tasten und Zeitüberschreitung erreichen ihre Ziele. Ein Feiertag mit Tagesdatum wählt unabhängig vom Wochenzeitfenster das Geschlossen-Ziel. |
 | Ein Yealink-Gerät mit HTTPS-Link bereitstellen | Gerät lädt die zum MAC passende Konfiguration, Konten melden sich an und das freigegebene Telefonbuch öffnet sich. |
 
-**Hier bestanden:** 38 Python-Tests, sechs Frontend-Tests, React-Produktionsbuild und Browser-Test unter anderem für Telefonbuch, DECT-Zuordnung und Home-Assistant-Einstellungen. Installations- und Update-Skript wurden mit ShellCheck geprüft. **Vor Ort offen:** Installation im Ziel-LXC, Übernahme durch die Yealink-Basis, Abruf durch Home Assistant, SIP/RTP sowie der Betrieb am Telekom-Anschluss.
+**Hier bestanden:** 41 Python-Tests, sechs Frontend-Tests, React-Produktionsbuild und Browser-Test unter anderem für Telefonbuch, DECT-Zuordnung und Home-Assistant-Einstellungen. Die Bash-Skripte wurden mit ShellCheck geprüft. **Vor Ort offen:** Installation und Web-Update im Ziel-LXC, Übernahme durch die Yealink-Basis, Abruf durch Home Assistant, SIP/RTP sowie der Betrieb am Telekom-Anschluss.
 
 Für Entwickler:
 

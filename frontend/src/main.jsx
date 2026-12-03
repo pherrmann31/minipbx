@@ -9,7 +9,7 @@ import './style.css';
 const nav = [
   ['Telefonie', ['phones', 'numbers', 'routes', 'teams', 'groups', 'queues', 'calendars', 'prompts', 'outbound']],
   ['Geräte', ['contacts', 'devices']],
-  ['Anlage', ['provider', 'journal', 'homeAssistant', 'backup', 'account']],
+  ['Anlage', ['provider', 'journal', 'homeAssistant', 'backup', 'updates', 'account']],
 ];
 
 async function api(url, method = 'GET', body) {
@@ -404,6 +404,57 @@ function ProvisionCard({ device, activeDevice, rotate }) {
   </div></Panel>;
 }
 
+function Updates() {
+  const local = useData('updates', 4000);
+  const [available, setAvailable] = useState(undefined);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [submitted, setSubmitted] = useState(null);
+  const { phase, version } = local.data?.status ?? {};
+  const running = phase === 'running' || (submitted && version !== submitted);
+
+  async function check() {
+    setBusy(true);
+    setError('');
+    setAvailable(undefined);
+    try { setAvailable((await api('updates?check=true')).available); }
+    catch (failure) { setError(failure.message); }
+    finally { setBusy(false); }
+  }
+
+  async function install() {
+    if (!window.confirm('MiniPBX erstellt eine Sicherung und startet für das Update neu. Jetzt installieren?')) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api('updates', 'POST', { version: available });
+      setSubmitted(available);
+      setAvailable(undefined);
+      local.reload();
+    } catch (failure) { setError(failure.message); }
+    finally { setBusy(false); }
+  }
+
+  return <Panel title="Software-Updates"><div className="body">
+    {local.data && <p>Installierte Version <strong>{local.data.installed}</strong></p>}
+    {!running && (error || local.error) && <p className="notice error" role="alert">{error || local.error}</p>}
+    {local.data && !local.data.enabled && <p className="notice">Der lokale Update-Dienst ist noch nicht eingerichtet.</p>}
+    {running && <p className="notice" role="status">Das Update läuft. Die Anlage kann vorübergehend neu starten.</p>}
+    {phase === 'done' && !running && <p role="status">Version {version} wurde installiert.</p>}
+    {phase === 'failed' && !running && <p className="notice error" role="alert">
+      {local.data.status.message || 'Das Update wurde unterbrochen.'}</p>}
+    {available === null && <p>Keine neuere veröffentlichte Version gefunden.</p>}
+    {available && <p>Verfügbare Version <strong>{available}</strong></p>}
+    <div className="actions">
+      <button className="button secondary" onClick={check} disabled={busy || !!running}>Auf Updates prüfen</button>
+      {available && <button className="button primary" onClick={install}
+        disabled={busy || !!running || !local.data?.enabled}>Update installieren</button>}
+      {phase === 'done' && !running && <button className="button secondary"
+        onClick={() => window.location.reload()}>Oberfläche neu laden</button>}
+    </div>
+  </div></Panel>;
+}
+
 function HomeAssistant() {
   const endpoint = 'integrations/home-assistant/settings';
   const settings = useData(endpoint);
@@ -629,6 +680,7 @@ function Workspace({ initial, onLogout, theme }) {
           </Panel>
         </> : page === 'journal' ? <Journal />
           : page === 'homeAssistant' ? <HomeAssistant />
+          : page === 'updates' ? <Updates />
           : page === 'backup' ? <Backup revision={revision} onRestore={accept} dirty={dirty} />
           : page === 'account' ? <Panel title="Webpasswort ändern">
             <PasswordForm dirty={dirty} onComplete={() => onLogout('Passwort geändert. Melde dich mit dem neuen Passwort an.')} />

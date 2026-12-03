@@ -40,6 +40,9 @@ rollback_update() {
     fi
     rm -f "$old_locations"
 }
+if [[ ${PBX_BROWSER_UPDATE:-0} = 1 ]]; then
+    /usr/bin/python3 -I "$PBX_ROOT/scripts/github_update.py" --idle
+fi
 trap rollback_update EXIT
 systemctl stop "$PBX_SERVICE"
 snapshot "$archive"
@@ -53,6 +56,7 @@ install -m 0644 "$src/scripts/nginx-locations.conf" "$locations"
 nginx -t
 systemctl start nginx
 systemctl reload nginx
+install_web_updater "$src"
 rm -f "$old_locations"
 trap - EXIT
 install -m 0644 "$src/scripts/common.sh" "$PBX_ROOT/scripts/common.sh"
